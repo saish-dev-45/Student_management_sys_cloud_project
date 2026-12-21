@@ -1,0 +1,19 @@
+
+[project]
+name = "student-management-system"
+version = "0.1.0"
+requires-python = ">=3.13"
+dependencies = [
+    "fastapi",
+    "sqlalchemy",
+    "psycopg[binary]",
+    "python-dotenv",
+    "pwdlib[argon2]",
+    "itsdangerous",
+]
+
+[dependency-groups]
+dev = [
+    "workers-py",
+    "workers-runtime-sdk",
+]

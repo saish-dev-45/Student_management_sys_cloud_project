@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from database import get_db
 from models.users import User
 from models.teacher import Teacher
+from security import hash_password, verify_and_update_password
 
 router = APIRouter(
     prefix="/teacher",
@@ -39,7 +40,16 @@ def teacher_login(
         User.role == "teacher"
     ).first()
 
-    if not user or user.password != data.password:
+    if not user:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid teacher username or password"
+        )
+
+    is_valid_password, updated_hash = verify_and_update_password(
+        data.password, user.password
+    )
+    if not is_valid_password:
         raise HTTPException(
             status_code=401,
             detail="Invalid teacher username or password"
@@ -55,6 +65,10 @@ def teacher_login(
             status_code=403,
             detail="No teacher profile is linked to this account"
         )
+
+    if updated_hash:
+        user.password = updated_hash
+        db.commit()
 
     # Start a fresh session for the teacher
     request.session.clear()
@@ -189,13 +203,16 @@ def change_teacher_password(
     if not user:
         raise HTTPException(status_code=401, detail="Invalid teacher session")
 
-    if user.password != payload.current_password:
+    is_valid_password, _ = verify_and_update_password(
+        payload.current_password, user.password
+    )
+    if not is_valid_password:
         raise HTTPException(status_code=400, detail="Current password is incorrect")
 
     if len(payload.new_password) < 4:
         raise HTTPException(status_code=400, detail="New password must be at least 4 characters")
 
-    user.password = payload.new_password
+    user.password = hash_password(payload.new_password)
     db.commit()
 
     return {"message": "Password changed successfully"}

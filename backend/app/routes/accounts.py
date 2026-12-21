@@ -7,6 +7,7 @@ from database import get_db
 from models.users import User
 from models.student import Student
 from models.teacher import Teacher
+from security import hash_password
 
 router = APIRouter(
     prefix="/admin/accounts",
@@ -107,7 +108,7 @@ def create_account(
         user = User(
             username=data.username,
             email=data.email,
-            password=data.password,
+            password=hash_password(data.password),
             role=data.role
         )
 

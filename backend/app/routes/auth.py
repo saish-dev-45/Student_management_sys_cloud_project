@@ -4,6 +4,7 @@ from pydantic import BaseModel
 
 from database import get_db
 from models.users import User
+from security import hash_password, verify_and_update_password
 
 router = APIRouter(prefix="/admin", tags=["Admin Login"])
 
@@ -28,9 +29,18 @@ def admin_login(
         User.username == data.username
     ).first()
 
+    is_valid_password = False
+    if user and user.role == "admin":
+        is_valid_password, updated_hash = verify_and_update_password(
+            data.password, user.password
+        )
+        if updated_hash:
+            user.password = updated_hash
+            db.commit()
+
     if (
         not user
-        or user.password != data.password
+        or not is_valid_password
         or user.role != "admin"
     ):
         raise HTTPException(
@@ -92,13 +102,16 @@ def admin_change_password(
     if not admin:
         raise HTTPException(status_code=401, detail="Invalid admin session")
 
-    if admin.password != payload.current_password:
+    is_valid_password, _ = verify_and_update_password(
+        payload.current_password, admin.password
+    )
+    if not is_valid_password:
         raise HTTPException(status_code=400, detail="Current password is incorrect")
 
     if len(payload.new_password) < 4:
         raise HTTPException(status_code=400, detail="New password must be at least 4 characters")
 
-    admin.password = payload.new_password
+    admin.password = hash_password(payload.new_password)
     db.commit()
 
     return {"message": "Password changed successfully"}

@@ -7,10 +7,16 @@ import os
 # Load variables from backend/.env
 load_dotenv()
 
+environment = os.getenv("ENVIRONMENT", "").lower()
+is_local = environment == "local"
 DATABASE_URL = os.getenv("DATABASE_URL")
 
 if not DATABASE_URL:
-    print("[WARNING] DATABASE_URL is not set! Using temporary SQLite fallback so container starts.")
+    if not is_local:
+        raise RuntimeError(
+            "DATABASE_URL must be set when ENVIRONMENT is not local."
+        )
+    print("[WARNING] DATABASE_URL is not set; using temporary SQLite for local development.")
     DATABASE_URL = "sqlite:///./temp_fallback.db"
 
 # Railway, Neon, Cloud SQL, and cloud providers provide 'postgres://' or 'postgresql://'.
@@ -22,18 +28,16 @@ elif DATABASE_URL.startswith("postgresql+psycopg2://"):
 elif DATABASE_URL.startswith("postgresql://") and not DATABASE_URL.startswith("postgresql+psycopg://"):
     DATABASE_URL = DATABASE_URL.replace("postgresql://", "postgresql+psycopg://", 1)
 
-is_local = os.getenv("ENVIRONMENT", "local").lower() == "local"
-
 if DATABASE_URL.startswith("sqlite"):
     engine = create_engine(
         DATABASE_URL,
-        echo=is_local,
+        echo=environment == "local",
         connect_args={"check_same_thread": False},
     )
 else:
     engine = create_engine(
         DATABASE_URL,
-        echo=is_local,
+        echo=environment == "local",
         pool_pre_ping=True,
     )
 

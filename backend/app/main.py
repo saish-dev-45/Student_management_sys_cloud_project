@@ -10,6 +10,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from database import Base, engine, SessionLocal
 from models.course import Course
 from models.users import User
+from security import hash_password
 from models.student import Student
 from models.teacher import Teacher
 from models.timetable import Timetable
@@ -45,13 +46,25 @@ from routes.teacher_leaves import (
 
 load_dotenv()
 
+environment = os.getenv("ENVIRONMENT", "").lower()
+is_local = environment in {"local", "docker"}
+
 
 def seed_initial_admin():
-    admin_user = os.getenv("ADMIN_USERNAME", "admin").strip()
-    admin_pass = os.getenv("ADMIN_PASSWORD", "admin").strip()
-    admin_email = os.getenv("ADMIN_EMAIL", "admin@school.edu").strip()
+    admin_user = os.getenv("ADMIN_USERNAME", "").strip()
+    admin_pass = os.getenv("ADMIN_PASSWORD", "").strip()
+    admin_email = os.getenv("ADMIN_EMAIL", "").strip()
 
-    if not admin_user or not admin_pass:
+    if is_local:
+        admin_user = admin_user or "admin"
+        admin_pass = admin_pass or "admin"
+        admin_email = admin_email or "admin@school.edu"
+
+    if not admin_user or not admin_pass or not admin_email:
+        print(
+            "[Startup] Initial admin seeding skipped: set ADMIN_USERNAME, "
+            "ADMIN_PASSWORD, and ADMIN_EMAIL to create an admin account."
+        )
         return
 
 
@@ -62,7 +75,7 @@ def seed_initial_admin():
             new_admin = User(
                 username=admin_user,
                 email=admin_email,
-                password=admin_pass,
+                password=hash_password(admin_pass),
                 role="admin",
             )
             db.add(new_admin)
@@ -90,12 +103,20 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Student Management System API", lifespan=lifespan)
 
-is_local = os.getenv("ENVIRONMENT", "").lower() == "local"
+session_secret = os.getenv("SESSION_SECRET", "").strip()
+if not session_secret:
+    if is_local:
+        session_secret = "dev-secret-change-me"
+        print("[WARNING] Using the development session secret in local mode.")
+    else:
+        raise RuntimeError(
+            "SESSION_SECRET must be set when ENVIRONMENT is not local or docker."
+        )
 
 # Session middleware (inner)
 app.add_middleware(
     SessionMiddleware,
-    secret_key=os.getenv("SESSION_SECRET", "dev-secret-change-me"),
+    secret_key=session_secret,
     session_cookie="admin_session",
     max_age=86400,
     same_site="lax" if is_local else "none",
@@ -106,23 +127,21 @@ app.add_middleware(
 # CORS middleware (outer, handles preflight requests)
 allowed_origins_env = os.getenv("ALLOWED_ORIGINS", "")
 origins = [o.strip() for o in allowed_origins_env.split(",") if o.strip()]
-default_origins = [
-    "http://localhost:3000",
-    "http://127.0.0.1:3000",
-    "http://localhost:5173",
-    "http://127.0.0.1:5173",
-]
-for origin in default_origins:
-    if origin not in origins:
-        origins.append(origin)
+if is_local:
+    local_origins = [
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+    ]
+    origins.extend(origin for origin in local_origins if origin not in origins)
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
-    allow_origin_regex=r"https://.*\.run\.app|https://.*\.a\.run\.app|https://.*\.railway\.app|https://.*\.up\.railway\.app|https://.*\.vercel\.app|https://.*\.onrender\.com|https://.*\.hf\.space",
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+    allow_headers=["Content-Type"],
 )
 
 
@@ -156,8 +175,9 @@ def root():
 def api_root():
     return {"status": "ok"}
 
-@app.post("/admin/seed-default", tags=["Admin Login"])
-def seed_default_admin():
-    seed_initial_admin()
-    return {"message": "Admin account verified / created with username: admin"}
+if is_local:
+    @app.post("/admin/seed-default", tags=["Admin Login"])
+    def seed_default_admin():
+        seed_initial_admin()
+        return {"message": "Initial admin account verified or created"}
 

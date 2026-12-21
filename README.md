@@ -1,494 +1,204 @@
-# Student Management System
+# Student Management System on AWS
 
-A full-stack Student Management System built with **FastAPI**, **SQLAlchemy**, **PostgreSQL**, **React**, and **Vite**. The application provides separate portals for administrators, teachers, and students to manage academic records, courses, timetables, and leave requests.
+A containerized student management web application and cloud-computing project. It provides separate admin, teacher, and student portals for managing academic records, courses, subjects, enrollments, timetables, and leave requests.
 
-> **Project status:** The application has working modules for the core academic and leave-management workflows. Dockerization, automated tests, and cloud CI/CD deployment are planned next. Exact behavior depends on the code currently in the repository.
-
-## Contents
-
-- [Overview](#overview)
-- [Features](#features)
-- [Technology stack](#technology-stack)
-- [Application architecture](#application-architecture)
-- [Project structure](#project-structure)
-- [Database overview](#database-overview)
-- [Roles and permissions](#roles-and-permissions)
-- [Getting started](#getting-started)
-- [Environment configuration](#environment-configuration)
-- [Running the backend](#running-the-backend)
-- [Running the frontend](#running-the-frontend)
-- [API documentation](#api-documentation)
-- [Typical workflows](#typical-workflows)
-- [Security considerations](#security-considerations)
-- [Troubleshooting](#troubleshooting)
-- [Roadmap](#roadmap)
-- [Contributing](#contributing)
-- [License](#license)
-
-## Overview
-
-The Student Management System centralizes common academic administration tasks in one web application. Users sign in through role-specific flows and work with the functionality available to their role.
-
-The three primary roles are:
-
-- **Admin:** Manages accounts, student and teacher records, courses/programmes, subjects, timetable entries, and student/teacher leave requests. The admin dashboard also includes summary statistics.
-- **Teacher:** Accesses assigned courses and timetable information and manages teacher leave requests.
-- **Student:** Views enrolled courses and their timetable and submits and tracks leave requests.
-
-The backend exposes REST-style HTTP endpoints through FastAPI. SQLAlchemy models represent database entities stored in PostgreSQL. The React frontend communicates with the backend through a shared API module.
+> **AWS deployment note:** This repository includes Dockerfiles and a local Docker Compose definition, but does not include AWS infrastructure-as-code or ECS task definitions. The AWS design below is a recommended reference architecture, not a claim that those AWS resources are provisioned by this repository. Update this section with the actual AWS account setup and deployment evidence when available.
 
 ## Features
 
-### Administration
+| Portal | Capabilities |
+|---|---|
+| Admin | Manage accounts, students, teachers, courses, subjects, course-subject assignments, timetables, dashboard statistics, and student/teacher leave decisions |
+| Teacher | View assigned courses and timetable; update contact details and password; submit and track leave requests |
+| Student | Browse and enroll in courses; view timetable; update contact details and password; submit and track leave requests |
 
-- Admin session-based login.
-- Account management.
-- Student record management.
-- Teacher record management.
-- Course/programme management.
-- Subject management.
-- Mapping subjects to courses/programmes.
-- Timetable management.
-- Student leave request review and decisions.
-- Teacher leave request review.
-- Dashboard summary statistics.
+The backend exposes a REST-style API and FastAPI's interactive API documentation at `/docs`. The React client uses session cookies when calling the API.
 
-### Teacher portal
+## Technology
 
-- Teacher authentication.
-- View courses associated with the teacher.
-- View the teacher's timetable.
-- Submit and track teacher leave requests.
-
-### Student portal
-
-- Student authentication.
-- Browse and view courses/programmes.
-- Enroll in courses, where supported by the configured workflow.
-- View enrolled courses.
-- View programme timetable information.
-- Apply for leave and track request status.
-
-### Leave management
-
-The application includes student and teacher leave-management modules. The student leave workflow is designed to let students submit requests and let administrators review them. Supported decisions in the student leave workflow include:
-
-- `Pending`
-- `Approved`
-- `Rejected`
-- `On Hold`
-
-Refer to the current route implementation for the exact endpoint paths and validation rules.
-
-## Technology stack
-
-| Layer | Technology | Purpose |
-|---|---|---|
-| Frontend | React | Component-based user interface |
-| Frontend tooling | Vite | Development server and production build tooling |
-| Backend | FastAPI | HTTP API and application routing |
-| ORM | SQLAlchemy | Database models and queries |
-| Database | PostgreSQL | Persistent relational storage |
-| Authentication/session | Starlette session middleware | Session-cookie handling for portal authentication |
-| API documentation | OpenAPI / Swagger UI through FastAPI | Interactive API exploration during development |
-| Version control | Git and GitHub | Source control and collaboration |
-
-Docker, Docker Compose, GitHub Actions, and a cloud hosting provider are intended for the deployment phase and should be documented as configured only after they have actually been added and tested.
+- **Frontend:** React 18 and Vite
+- **API:** Python 3.13, FastAPI, SQLAlchemy
+- **Database:** PostgreSQL 16; SQLite is a fallback when `DATABASE_URL` is unset, intended for local startup rather than production
+- **Containers:** Separate Docker images for the API and Nginx-served frontend
+- **Local orchestration:** Docker Compose with PostgreSQL
+- **CI:** GitHub Actions currently builds the backend and frontend images; it does not deploy them to AWS
 
 ## Application architecture
 
 ```text
 Browser
   |
+  | HTTPS
   v
-React + Vite frontend
+Application Load Balancer
   |
-  | HTTP requests / session cookies
   v
-FastAPI backend
+Frontend ECS service (Nginx + React)
+  |                  \
+  | static UI         \ /admin, /teacher, /student API requests
+  |                    v
+  |             Backend ECS service (FastAPI)
+  |                    |
+  |                    | PostgreSQL connection
+  |                    v
+  |             Amazon RDS for PostgreSQL
   |
-  | SQLAlchemy
-  v
-PostgreSQL database
+  +-- ECS task images are pulled from Amazon ECR
+       Logs go to Amazon CloudWatch
+       Runtime secrets are supplied by AWS Secrets Manager
 ```
 
-The frontend contains role-specific pages and shared components. The backend contains route modules for each feature and SQLAlchemy models for persistent entities.
+In the recommended design, the Application Load Balancer is public, while ECS tasks and RDS are in private subnets. Nginx serves the React application and proxies API paths to the private backend service. Configure ECS Service Connect or AWS Cloud Map so the frontend can resolve the backend service by an internal name. Do not expose the database publicly.
 
-### Session handling
+## Recommended AWS services
 
-The backend uses session-cookie middleware. A production deployment must use a strong secret supplied through environment configuration, HTTPS, and cookie settings appropriate to the deployment environment. Do not deploy with a development fallback secret.
+This is a suitable production-style baseline for a small containerized application and a cloud-computing demonstration. It can be adjusted to match the actual deployment.
 
-## Project structure
-
-The following is the expected high-level structure based on the project layout. Names may vary slightly in the current working tree.
-
-```text
-student-management-system/
-├── backend/
-│   └── app/
-│       ├── main.py
-│       ├── database.py
-│       ├── config.py
-│       ├── models/
-│       │   ├── users.py
-│       │   ├── student.py
-│       │   ├── teacher.py
-│       │   ├── course.py
-│       │   ├── subject.py
-│       │   ├── course_subject.py
-│       │   ├── enrollment.py
-│       │   ├── timetable.py
-│       │   ├── leave_request.py
-│       │   └── teacher_leave_request.py
-│       └── routes/
-│           ├── auth and account routes
-│           ├── student routes
-│           ├── teacher routes
-│           ├── course and subject routes
-│           ├── timetable routes
-│           ├── leave-management routes
-│           └── dashboard routes
-├── frontend/
-│   ├── src/
-│   │   ├── App.jsx
-│   │   ├── api.js
-│   │   ├── shared components and pages
-│   │   ├── admin/
-│   │   ├── teacher/
-│   │   └── student/
-│   ├── package.json
-│   └── vite.config.js
-├── .gitignore
-└── README.md
-```
-
-Use the actual file tree in your repository as the source of truth. Do not create placeholder route files just to match this illustrative structure.
-
-## Database overview
-
-The application uses PostgreSQL and SQLAlchemy. The current schema includes these principal entities:
-
-| Table / entity | Purpose |
+| AWS service | Role in the reference design |
 |---|---|
-| `users` | Login accounts and role information |
-| `students` | Student profile and academic identifiers |
-| `teachers` | Teacher profile and employment identifiers |
-| `courses` | Courses or degree programmes |
-| `subjects` | Subject catalogue |
-| `course_subjects` | Junction table associating courses/programmes with subjects |
-| `enrollments` or `course_enrollments` | Student-to-course enrollment records; confirm the exact table name in the current model |
-| `timetables` | Scheduled periods, days, teachers, rooms, and class/programme references |
-| `leave_requests` | Student leave applications and their decisions |
-| `teacher_leave_requests` | Teacher leave applications |
+| **Amazon ECS with AWS Fargate** | Runs frontend and backend containers without managing EC2 hosts |
+| **Amazon ECR** | Stores versioned backend and frontend container images |
+| **Amazon RDS for PostgreSQL** | Managed relational database for application records |
+| **Amazon VPC** | Isolates public load-balancer subnets from private application and database subnets |
+| **Application Load Balancer** | Provides the public HTTPS entry point and forwards traffic to the frontend service |
+| **AWS IAM** | Grants narrowly scoped permissions to ECS task execution and application tasks |
+| **AWS Secrets Manager** | Stores the database connection string, session secret, and initial admin credentials |
+| **Amazon CloudWatch** | Collects container logs and service/database metrics; supports alarms |
+| **Amazon Route 53 + AWS Certificate Manager** | Optional DNS name and managed TLS certificate for the load balancer |
+| **AWS Budgets** | Helps monitor spending in a student or demonstration account |
 
-### Data relationships (conceptual)
+### Optional extensions
 
-- A user account may be linked to a student or teacher profile.
-- Students can enroll in courses/programmes through an enrollment table.
-- Courses/programmes and subjects have a many-to-many relationship through `course_subjects`.
-- Timetable records refer to a school standard or a college programme, depending on the timetable entry.
-- Leave requests belong to the relevant student or teacher profile.
+- **AWS WAF** in front of the load balancer for managed web traffic filtering.
+- **Amazon S3** for future document uploads, exports, or backups; the current application does not implement S3 storage.
+- **Amazon CloudFront** if the frontend is later hosted as static assets separately from the API.
+- **AWS Backup** for centralized backup policies where required.
+- **AWS CodePipeline/CodeBuild** or GitHub Actions with AWS OIDC for CI/CD. The workflow currently in the repository only builds images; it does not push to ECR or update ECS.
 
-The exact foreign keys, constraints, nullability, and table names should be verified against the current SQLAlchemy models and deployed database schema before production migration.
+For a classroom-sized project, avoid adding services without a clear requirement: several AWS services have ongoing costs even when traffic is low.
 
-### Schema changes
+## Container images
 
-For local development, the application may create missing tables at startup using SQLAlchemy metadata. `Base.metadata.create_all()` creates tables that do not exist; it does **not** automatically migrate existing tables when columns or constraints change. For production, use a migration tool such as Alembic, review migrations carefully, and back up the database before applying schema changes.
-
-## Roles and permissions
-
-The application has three role-specific areas:
-
-| Role | Typical capabilities |
-|---|---|
-| Admin | Manage accounts, academic records, subjects, timetables, dashboard data, and leave decisions |
-| Teacher | View assigned courses and timetable; manage personal leave requests |
-| Student | View enrolled courses and timetable; submit and track personal leave requests |
-
-Every protected backend endpoint must enforce authorization server-side. Hiding a page or button in the frontend is not sufficient access control. Student endpoints should scope data to the authenticated student; admin-only endpoints should use the project's central admin authentication/authorization dependency.
-
-## Getting started
-
-### Prerequisites
-
-Install the following tools:
-
-- Python version compatible with the backend dependencies.
-- Node.js and npm compatible with the frontend dependencies.
-- PostgreSQL.
-- Git.
-
-Optional for the later deployment phase:
-
-- Docker Desktop or Docker Engine.
-- Docker Compose.
-- A GitHub account and repository.
-
-### 1. Clone the repository
-
-After pushing this project to GitHub, clone it with:
-
-```bash
-git clone https://github.com/<YOUR_USERNAME>/<YOUR_REPOSITORY>.git
-cd <YOUR_REPOSITORY>
-```
-
-Replace the placeholders with the real repository owner and name.
-
-### 2. Create a PostgreSQL database
-
-Create a local PostgreSQL database for the application. For example, the database might be named:
-
-```text
-student_management_sys
-```
-
-Use your own database username and password. Do not commit those credentials to Git.
-
-### 3. Configure environment variables
-
-Create a local `.env` file in the location read by the backend configuration. The example below is illustrative; align the names with the actual variables read by `database.py`, `config.py`, and `main.py`.
-
-```dotenv
-DATABASE_URL=postgresql+psycopg://<DB_USER>:<DB_PASSWORD>@localhost:5432/student_management_sys
-SESSION_SECRET=<GENERATE_A_LONG_RANDOM_SECRET>
-```
-
-If the current backend expects separate PostgreSQL variables or uses a different environment-variable name, keep the code's actual naming convention. Do not paste real credentials into this README or into `.env.example`.
-
-Generate a strong secret locally, for example with Python:
-
-```bash
-python -c "import secrets; print(secrets.token_urlsafe(48))"
-```
-
-Keep `.env` ignored by Git. A committed `.env.example` may contain placeholder values only.
-
-### 4. Install backend dependencies
-
-From the backend directory, activate a virtual environment and install the project's dependencies.
-
-**Windows PowerShell:**
+The repository builds two independent images:
 
 ```powershell
-cd backend
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
+docker build -t student-management-backend:local .\backend
+docker build -t student-management-frontend:local .\frontend
 ```
 
-**macOS / Linux:**
+The backend image runs Uvicorn and listens on port `8080` by default (or the `PORT` environment variable). The frontend image serves the Vite production build through Nginx and also listens on port `8080`. Nginx proxies API paths to the backend using `BACKEND_URL`.
 
-```bash
-cd backend
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
+### Local development
+
+1. Install Python 3.13+, Node.js, npm, and PostgreSQL.
+2. Create a PostgreSQL database and configure the backend environment. Example values (replace placeholders and never commit real secrets):
+
+   ```dotenv
+   DATABASE_URL=postgresql+psycopg://<user>:<password>@localhost:5432/student_management_sys
+   ENVIRONMENT=local
+   SESSION_SECRET=<long-random-local-secret>
+   ADMIN_USERNAME=<local-admin-name>
+   ADMIN_PASSWORD=<strong-local-password>
+   ADMIN_EMAIL=<admin-email>
+   ```
+
+3. Install and start the backend:
+
+   ```powershell
+   cd backend
+   python -m venv .venv
+   .\.venv\Scripts\Activate.ps1
+   pip install -r requirements.txt
+   cd app
+   uvicorn main:app --reload --port 8000
+   ```
+
+4. In a separate terminal, install and start the frontend:
+
+   ```powershell
+   cd frontend
+   npm install
+   npm run dev
+   ```
+
+   Vite runs on `http://localhost:5173` by default and proxies API requests to `http://127.0.0.1:8000`.
+
+5. Open `http://localhost:5173`. FastAPI docs are available at `http://localhost:8000/docs`; the API status endpoint is `http://localhost:8000/api-root`.
+
+The Compose file is intended for local multi-container development and expects `POSTGRES_PASSWORD` in a root `.env.docker` file. Compose does not automatically use that filename for variable interpolation, so pass it explicitly:
+
+```powershell
+docker compose --env-file .env.docker up --build
 ```
 
-If `requirements.txt` is stored somewhere else in the repository, run the command from its actual location.
+In Docker Compose, the backend and frontend listen on container port `8080`, mapped to host ports `8000` and `3000` respectively. The frontend's Nginx proxy reaches the backend at `http://backend:8080`. This is separate from local Vite development, which proxies to `http://127.0.0.1:8000`. Never commit `.env.docker`.
 
-### 5. Start the backend
+## AWS deployment workflow (reference)
 
-The current backend uses imports such as `from database import ...`, so the application may need to be started with `backend/app` as the working directory and on the Python import path.
+The following is a deployment outline, not an automated script included in this repository:
 
-From the repository root, one compatible development command is:
+1. **Network:** Create a VPC with at least two Availability Zones. Place the ALB in public subnets; place ECS tasks and RDS in private subnets. Configure security groups so only the ALB accepts public web traffic, the backend accepts traffic from the frontend service, and RDS accepts PostgreSQL connections only from the backend.
+2. **Database:** Create an RDS PostgreSQL instance in private subnets, enable backups, and configure database credentials in Secrets Manager. Set the backend's `DATABASE_URL` to the RDS connection string.
+3. **Images:** Create ECR repositories for the backend and frontend. Build and push both images for the target ECS architecture. Use immutable/versioned tags rather than relying on `latest`.
+4. **Runtime configuration:** Define ECS task definitions and Fargate services for the frontend and backend. Configure the frontend's `BACKEND_URL` to the internal backend service name and port `8080`. Inject secrets from Secrets Manager; do not put credentials in the image or source control.
+5. **Ingress and TLS:** Configure an ALB target group for the frontend container on port `8080`, an HTTPS listener with an ACM certificate, and (optionally) an HTTP-to-HTTPS redirect. Add a Route 53 record if using a custom domain.
+6. **Observability:** Send container logs to CloudWatch Logs, add health checks and alarms, and monitor ECS service and RDS health.
+7. **Release process:** Deploy a new image tag by updating the ECS service. If automating this, grant CI short-lived AWS access with GitHub OIDC or a dedicated deployment role rather than storing long-lived AWS access keys.
+8. **Verify:** Check the ALB health checks, `/api-root`, login, and role-specific workflows. Confirm the application can reach RDS and that session cookies work over HTTPS.
 
-```bash
-cd backend/app
-python -m uvicorn main:app --reload
-```
+## Configuration and security
 
-If your installed dependencies or environment require a different import path, use the command that matches your actual project setup. Do not run a second application instance simply to work around an import error.
+The backend reads these environment variables:
 
-When the server starts, open:
+| Variable | Purpose |
+|---|---|
+| `DATABASE_URL` | SQLAlchemy database connection string |
+| `SESSION_SECRET` | Signs session data; must be a high-entropy secret in AWS |
+| `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `ADMIN_EMAIL` | Credentials/contact details used by the initial admin seeding helper |
+| `ENVIRONMENT` | Use `local` for local development, `docker` for Compose, and `production` in AWS |
+| `ALLOWED_ORIGINS` | Comma-separated CORS origins |
+| `PORT` | Backend listen port; defaults to `8080` |
 
-- API root or configured health endpoint, if implemented.
-- Swagger UI: `http://127.0.0.1:8000/docs`
-- OpenAPI JSON: `http://127.0.0.1:8000/openapi.json`
+The frontend image uses `BACKEND_URL` for its Nginx API proxy. Keep all database and session secrets on the server side.
 
-The Swagger endpoints are normally provided by FastAPI unless disabled or reconfigured.
+Before using real student or staff data:
 
-### 6. Install frontend dependencies
+- Set `ENVIRONMENT=production` in AWS. Production startup requires `DATABASE_URL` and `SESSION_SECRET`; it does not fall back to SQLite or the development session secret.
+- Provide `ADMIN_USERNAME`, `ADMIN_PASSWORD`, and `ADMIN_EMAIL` through Secrets Manager if the initial admin should be created. Production skips initial-admin seeding when any are missing.
+- The `/admin/seed-default` endpoint is available only in local or Docker development, not in production.
+- Verify password hashing and authorization behavior for every protected API route.
+- Use HTTPS, least-privilege IAM, private database networking, security groups, and Secrets Manager.
+- Enable RDS backups and test recovery. Keep production schema changes in reviewed migrations; the application currently calls SQLAlchemy `create_all()` at startup, which does not migrate existing tables.
+- Set explicit allowed origins and review cookie/CORS settings for the final frontend domain.
+- Avoid logging passwords, session secrets, database URLs, or sensitive personal information.
 
-Open a second terminal:
-
-```bash
-cd frontend
-npm install
-```
-
-Start the Vite development server:
-
-```bash
-npm run dev
-```
-
-Vite prints the local frontend URL in the terminal, commonly `http://localhost:5173`. Use the URL shown by your terminal.
-
-### 7. Configure the frontend API URL
-
-Check `frontend/src/api.js` and the Vite environment configuration to see how the frontend selects the backend URL. Configure it to point to the locally running FastAPI server.
-
-For Vite, client-side environment variables commonly use a `VITE_` prefix. Values exposed to the browser must never contain database credentials, session secrets, or other server-side secrets.
-
-## Environment configuration
-
-Keep secrets outside source control and configure them separately for local development, testing, and production.
-
-| Setting | Purpose | Example / guidance |
-|---|---|---|
-| Database URL | PostgreSQL connection string | Use a local URL for development and the cloud provider's URL in production |
-| Session secret | Signs or protects session data | Generate a unique, high-entropy value for each environment |
-| Frontend API base URL | Tells the frontend where the backend API is located | Local URL for development; public HTTPS API URL in production |
-| Cookie settings | Control session-cookie security | Enable secure cookies in HTTPS production and configure SameSite/CORS deliberately |
-
-This table describes common settings, not a guarantee that every variable is currently implemented. Check the source code for the exact variable names.
-
-## API documentation
-
-FastAPI generates interactive API documentation from registered routes. While the backend is running locally, visit:
+## Repository layout
 
 ```text
-http://127.0.0.1:8000/docs
+backend/
+  app/
+    main.py                 FastAPI setup and router registration
+    database.py             SQLAlchemy engine and session setup
+    models/                 Users, students, teachers, courses, and academic records
+    routes/                 Admin, teacher, student, timetable, and leave APIs
+  Dockerfile                Backend image
+  requirements.txt
+frontend/
+  src/
+    App.jsx                 Session restoration and role-based portal selection
+    api.js                  Shared API client
+    components/             Portal dashboards and feature screens
+  Dockerfile                React build and Nginx runtime image
+  nginx.conf                SPA serving and API reverse proxy
+docker-compose.yaml         Local PostgreSQL + application services
+.github/workflows/ci.yml    Container image build checks
 ```
 
-Use Swagger UI to inspect endpoint paths, methods, request schemas, and responses. Authenticate using the application's login flow before testing protected endpoints, because session-based authentication depends on the session cookie being present.
+## Project status and next steps
 
-### Main API areas
-
-Exact paths are defined by the route modules in the repository. The application includes endpoints for:
-
-- Authentication and account management.
-- Student and teacher records.
-- Courses/programmes and subjects.
-- Course-subject assignments.
-- Student enrollment and course access.
-- Timetable management and timetable views.
-- Student leave requests.
-- Teacher leave requests.
-- Admin dashboard statistics.
-
-Avoid documenting endpoint URLs as fixed until they have been checked against the actual routers and `app.include_router(...)` calls.
-
-## Typical workflows
-
-### Admin workflow
-
-1. Sign in through the admin portal.
-2. Create or manage student and teacher records and accounts.
-3. Create courses/programmes and subjects.
-4. Associate subjects with courses/programmes.
-5. Create and maintain timetable entries.
-6. Review student and teacher leave requests.
-7. Approve, reject, or hold requests where supported.
-8. Review dashboard statistics.
-
-### Student workflow
-
-1. Sign in with a student account.
-2. Browse available courses/programmes.
-3. Enroll in a programme if enrollment is enabled for the account.
-4. View enrolled courses and the relevant timetable.
-5. Submit a leave request with dates and a reason.
-6. Check the request's status and any admin remarks.
-
-### Teacher workflow
-
-1. Sign in through the teacher portal.
-2. View assigned courses and timetable entries.
-3. Submit a teacher leave request.
-4. Track the status of leave requests.
-
-## Security considerations
-
-This project is intended for development and learning until its production security configuration has been reviewed.
-
-Before deploying publicly:
-
-- **Do not commit secrets.** Keep `.env`, database credentials, and generated secrets out of Git.
-- **Replace development session secrets.** The fallback value `dev-secret-change-me` must not be used in production. Configure a strong `SESSION_SECRET` or the exact equivalent used by the code, and fail startup in production if it is missing.
-- **Hash passwords.** If the current implementation stores or compares plaintext passwords, migrate to a well-established password-hashing library such as Argon2id or bcrypt before production.
-- **Use HTTPS.** Configure secure session cookies when deployed behind HTTPS.
-- **Review CORS and cookie settings.** Configure allowed frontend origins and credentials explicitly; avoid permissive wildcard settings with credentialed requests.
-- **Enforce authorization on the server.** Check roles and ownership on every protected route.
-- **Validate inputs.** Validate dates, identifiers, statuses, and other user-controlled fields.
-- **Protect database access.** Use a dedicated database user with least-privilege permissions and a managed secret store when available.
-- **Use migrations.** Apply schema changes through reviewed migration scripts, not manual production edits or startup table creation alone.
-- **Back up production data.** Establish a backup and restore procedure before real users rely on the application.
-- **Add tests and logging.** Avoid logging passwords, session secrets, or sensitive personal data.
-
-## Troubleshooting
-
-### `ModuleNotFoundError` for `database`, `models`, or `routes`
-
-The backend uses top-level imports. Run Uvicorn from the expected application directory or configure the Python import path to match the current structure. Avoid arbitrarily changing every import without first standardizing the launch method.
-
-### Database connection fails
-
-- Confirm PostgreSQL is running.
-- Confirm the database exists.
-- Verify the configured host, port, database name, username, and password.
-- Check that the required PostgreSQL driver is installed.
-- Confirm that the backend reads the expected environment file and variable names.
-
-### Tables or columns are missing
-
-- Confirm all models are imported before any `Base.metadata.create_all(...)` call.
-- Remember that `create_all()` does not update existing tables.
-- Use a reviewed migration for new columns, constraints, or altered relationships.
-
-### Frontend cannot reach the API
-
-- Confirm FastAPI is running and the API URL is correct.
-- Inspect the browser console and network panel.
-- Check CORS configuration.
-- For session-based authentication, verify that the frontend sends credentials where required and that cookie settings match the frontend/backend origins.
-
-### Login works locally but not in production
-
-Check the session secret, HTTPS and secure-cookie settings, allowed origins, credentialed requests, and proxy configuration. Never solve this by disabling authentication or using a known default secret.
-
-## Roadmap
-
-Potential improvements and deployment work include:
-
-- [ ] Add automated backend tests and frontend tests.
-- [ ] Add Alembic migrations for schema versioning.
-- [ ] Add consistent request/response schemas and API error handling.
-- [ ] Review password hashing, session configuration, authorization, and CORS.
-- [ ] Add pagination and filtering to large administrative lists.
-- [ ] Add notifications for leave decisions and other important events.
-- [ ] Consider attendance, examinations/grades, and fee management if required.
-- [ ] Add backend and frontend Dockerfiles.
-- [ ] Add Docker Compose for local multi-service development.
-- [ ] Set up GitHub Actions for testing and image builds.
-- [ ] Deploy the application and PostgreSQL to a cloud provider.
-- [ ] Add production monitoring, backups, and health checks.
-
-Items should be marked complete only after they have been implemented and tested in the repository.
-
-## Contributing
-
-1. Create a branch for your change.
-2. Make a focused change and test it locally.
-3. Keep secrets and local environment files out of commits.
-4. Review `git diff` and `git status` before committing.
-5. Open a pull request describing the change and its testing.
-
-Example:
-
-```bash
-git checkout -b feature/your-feature
-git status
-git diff
-git add <specific-files>
-git commit -m "Describe the change"
-git push -u origin feature/your-feature
-```
-
-## License
-
-No license has been specified yet. Add a `LICENSE` file before distributing or accepting external contributions. If the repository is private or academic, confirm the intended reuse terms before selecting a license.
-#   S t u d e n t _ m a n a g e m e n t _ s y s _ c l o u d _ p r o j e c t  
- 
+- Core admin, teacher, and student workflows are implemented.
+- Dockerfiles and a local Compose definition are present.
+- GitHub Actions builds the two container images; it does not publish or deploy them.
+- AWS infrastructure definitions, ECS task/service configuration, and automated AWS deployment are not present in this repository.
+- The backend package metadata and Docker image both target Python `3.13`.
+- Add database migrations, automated application tests, deployment health checks, and infrastructure-as-code (for example AWS CDK or CloudFormation) before treating the AWS reference design as reproducible.

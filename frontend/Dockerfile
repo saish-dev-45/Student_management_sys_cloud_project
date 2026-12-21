@@ -14,7 +14,7 @@ RUN npm run build
 FROM nginx:alpine
 
 ENV PORT=8080
-ENV BACKEND_URL=http://backend:8000
+ENV BACKEND_URL=http://backend:8080
 ENV NGINX_ENVSUBST_VARS='$PORT $BACKEND_URL'
 
 COPY nginx.conf /etc/nginx/templates/default.conf.template
