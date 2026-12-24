@@ -1,5 +1,5 @@
 
-name: Student Management System CI
+name: Student Management System CI/CD
 
 on:
   push:
@@ -9,21 +9,72 @@ on:
 
 permissions:
   contents: read
+  id-token: write
 
 jobs:
   build:
-    name: Build Docker Images
+    name: Build and Push Docker Images
     runs-on: ubuntu-latest
 
     steps:
+      # 1. Checkout GitHub repository
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      # 2. Build backend Docker image
       - name: Build backend image
-        run: docker build -t student-backend:ci ./backend
+        run: |
+          docker build -t student-backend:ci ./backend
 
+      # 3. Build frontend Docker image
       - name: Build frontend image
-        run: docker build -t student-frontend:ci ./frontend
+        run: |
+          docker build -t student-frontend:ci ./frontend
 
-      - name: Pull PostgreSQL image
-        run: docker pull postgres:16
+      # 4. Configure AWS credentials using OIDC
+      - name: Configure AWS credentials
+        if: github.event_name == 'push'
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      # 5. Login to AWS ECR
+      - name: Login to Amazon ECR
+        if: github.event_name == 'push'
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      # 6. Push backend image to ECR
+      - name: Push backend image
+        if: github.event_name == 'push'
+        env:
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          ECR_REPOSITORY: ${{ vars.ECR_BACKEND_REPOSITORY }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          docker tag student-backend:ci \
+            $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG
+
+          docker tag student-backend:ci \
+            $ECR_REGISTRY/$ECR_REPOSITORY:latest
+
+          docker push $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG
+          docker push $ECR_REGISTRY/$ECR_REPOSITORY:latest
+
+      # 7. Push frontend image to ECR
+      - name: Push frontend image
+        if: github.event_name == 'push'
+        env:
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          ECR_REPOSITORY: ${{ vars.ECR_FRONTEND_REPOSITORY }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          docker tag student-frontend:ci \
+            $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG
+
+          docker tag student-frontend:ci \
+            $ECR_REGISTRY/$ECR_REPOSITORY:latest
+
+          docker push $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG
+          docker push $ECR_REGISTRY/$ECR_REPOSITORY:latest
