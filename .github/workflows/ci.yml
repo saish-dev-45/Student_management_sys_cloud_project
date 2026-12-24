@@ -1,5 +1,4 @@
 
-name: Student Management System CI/CD
 
 on:
   push:
@@ -31,7 +30,16 @@ jobs:
         run: |
           docker build -t student-frontend:ci ./frontend
 
-      # 4. Configure AWS credentials using OIDC
+      # 4. Debug GitHub context
+      - name: Debug GitHub context
+        if: github.event_name == 'push'
+        run: |
+          echo "Repository: ${{ github.repository }}"
+          echo "Branch: ${{ github.ref }}"
+          echo "Event: ${{ github.event_name }}"
+          echo "Role ARN: ${{ vars.AWS_ROLE_ARN }}"
+
+      # 5. Configure AWS credentials using OIDC
       - name: Configure AWS credentials
         if: github.event_name == 'push'
         uses: aws-actions/configure-aws-credentials@v4
@@ -39,13 +47,13 @@ jobs:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
 
-      # 5. Login to AWS ECR
+      # 6. Login to Amazon ECR
       - name: Login to Amazon ECR
         if: github.event_name == 'push'
         id: login-ecr
         uses: aws-actions/amazon-ecr-login@v2
 
-      # 6. Push backend image to ECR
+      # 7. Push backend image to ECR
       - name: Push backend image
         if: github.event_name == 'push'
         env:
@@ -62,7 +70,7 @@ jobs:
           docker push $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG
           docker push $ECR_REGISTRY/$ECR_REPOSITORY:latest
 
-      # 7. Push frontend image to ECR
+      # 8. Push frontend image to ECR
       - name: Push frontend image
         if: github.event_name == 'push'
         env:
@@ -78,3 +86,4 @@ jobs:
 
           docker push $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG
           docker push $ECR_REGISTRY/$ECR_REPOSITORY:latest
+```
